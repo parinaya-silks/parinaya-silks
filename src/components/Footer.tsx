@@ -1,4 +1,5 @@
 import {BRAND_UPPER} from '../config/brand.ts';
+import {DeveloperCredit} from './DeveloperCredit.tsx';
 import {FooterContactBlock} from '../contact/ContactPresentation.tsx';
 import {BrandLogo} from './BrandLogo.tsx';
 import {FooterTextCopy} from '../content/TextCopy.tsx';
@@ -161,6 +162,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             </button>
           </div>
         </div>
+        <DeveloperCredit/>
       </div>
     </footer>
   );
