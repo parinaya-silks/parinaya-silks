@@ -75,7 +75,7 @@ export function validateProduct(value: unknown): ProductInput {
     result.inventory={mode:'variants',variants};
   }
   if(result.status==='Published') {
-    for(const key of ['name','sku','description','categoryId'] as const) if(!result[key]) errors[key]='Required before publishing.';
+    for(const key of ['name','description','categoryId'] as const) if(!result[key]) errors[key]='Required before publishing.';
     if(result.name.length<2) errors.name='Use a product name of at least two characters.';
     if(result.pricePaise<=0) errors.pricePaise='Publishing requires a positive selling price.';
     if(!result.coverMediaId || !result.images.length || result.images.some(image=>!image.alt)) errors.images='Publishing requires a verified cover image and alt text for every image.';

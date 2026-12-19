@@ -23,6 +23,8 @@ test('a simple saree can publish without optional fabric, weave, length or care 
   const mediaId='a'.repeat(32);
   const product={...emptyProduct(),slug:'simple-saree',sku:'PS-unique',name:'Simple saree',description:'Owner description',categoryId:'a'.repeat(20),status:'Published',pricePaise:150000,images:[{mediaId,alt:'Simple saree'}],coverMediaId:mediaId};
   assert.equal(validateProduct(product).status,'Published');
+  assert.equal(validateProduct({...product,sku:''}).status,'Published','New products can publish without a generated code');
+  assert.equal(validateProduct({...product,description:'Updated description'}).sku,'PS-unique','Editing preserves a legacy code');
 });
 test('MRP supports equal prices and clearing without changing the independent selling price',()=>{
  const draft={...emptyProduct(),slug:'mrp',pricePaise:850005,originalPricePaise:850005};assert.equal(discount(validateProduct(draft)),0);assert.equal(validateProduct({...draft,originalPricePaise:null}).pricePaise,850005);assert.equal(validateProduct({...draft,originalPricePaise:1000000}).pricePaise,850005);assert.throws(()=>validateProduct({...draft,originalPricePaise:850004}));

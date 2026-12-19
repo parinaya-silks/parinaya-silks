@@ -2,7 +2,7 @@ import {AvailableCoupons} from '../offers/AvailableCoupons.tsx';
 import {ImageState,ButtonLoader} from '../loading/Loading.tsx';
 import './product-detail.css';
 import {BusinessWhatsAppLink} from '../contact/ContactLinks.tsx';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {safeProductVideo} from '../products/model.ts';
 import {Play,LoaderCircle} from 'lucide-react';
 import { Product } from '../types/index.ts';
@@ -30,7 +30,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   isShoppingBusy,
 }) => {
   const shoppingBusy=!!isShoppingBusy?.(product.id);
-  const [activeImageKey, setActiveImageKey] = useState<string>(product.gallery?.find(image=>image.url===product.images.full)?.mediaId || 'full');
+  const [activeImageKey, setActiveImageKey] = useState<string>(product.gallery?.find(image=>image.url===product.images.full)?.mediaId || product.gallery?.[0]?.mediaId || 'full');
   const [zoomModalOpen, setZoomModalOpen] = useState(false);
   const [purchaseError,setPurchaseError]=useState('');
   const [selectedColor, setSelectedColor] = useState(product.variants?.length ? '' : product.colorName);
@@ -45,7 +45,29 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     { key: 'blouse' as const, label: 'Blouse', url: product.images.blouse || product.images.full },
   ];
 
-  const currentImageUrl = imagesList.find(image=>image.key===activeImageKey)?.url || product.images.full;
+  const activeImageIndex = Math.max(0,imagesList.findIndex(image=>image.key===activeImageKey));
+  const currentImageUrl = imagesList[activeImageIndex].url;
+  const swipe = useRef<{id:number;x:number;y:number}|null>(null);
+  const startSwipe = (event:React.PointerEvent<HTMLDivElement>) => {
+    swipe.current=null;
+    if(!event.isPrimary||event.button!==0||imagesList.length<2||
+      (event.target instanceof Element&&event.target.closest('button,a,input,select,textarea')))return;
+    swipe.current={id:event.pointerId,x:event.clientX,y:event.clientY};
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveSwipe = (event:React.PointerEvent<HTMLDivElement>) => {
+    const start=swipe.current;if(!start||start.id!==event.pointerId)return;
+    const dx=Math.abs(event.clientX-start.x),dy=Math.abs(event.clientY-start.y);
+    if(dy>12&&dy>dx)swipe.current=null;
+  };
+  const finishSwipe = (event:React.PointerEvent<HTMLDivElement>) => {
+    const start=swipe.current;swipe.current=null;
+    if(!start||start.id!==event.pointerId)return;
+    const dx=event.clientX-start.x,dy=event.clientY-start.y;
+    if(Math.abs(dx)<40||Math.abs(dx)<Math.abs(dy)*1.5)return;
+    const next=Math.max(0,Math.min(imagesList.length-1,activeImageIndex+(dx<0?1:-1)));
+    setActiveImageKey(imagesList[next].key);
+  };
 
   const colorVariants = product.variants?.length ? product.variants.map(variant=>({...variant,key:variant.id})) : [{key:product.colorName,name:product.colorName,hex:product.colorHex}];
   const selectedVariant = product.variants?.find(variant=>variant.id===selectedColor);
@@ -99,7 +121,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       <div className="product-detail-layout">
         {/* LEFT COLUMN: Gallery & Lightbox */}
         <div className="product-gallery space-y-3.5 md:sticky md:top-20">
-          <div className="product-gallery-frame relative bg-[#F4EEE5] rounded-xl overflow-hidden border border-[#E8DDD6] shadow-sm group">
+          <div style={{touchAction:'pan-y pinch-zoom'}} onPointerDown={startSwipe} onPointerMove={moveSwipe} onPointerUp={finishSwipe} onPointerCancel={()=>{swipe.current=null;}} onLostPointerCapture={()=>{swipe.current=null;}} onDragStart={event=>event.preventDefault()} className="product-gallery-frame relative bg-[#F4EEE5] rounded-xl overflow-hidden border border-[#E8DDD6] shadow-sm group">
             <ImageState
               src={currentImageUrl}
               alt={imagesList.find(image=>image.key===activeImageKey)?.label || product.name}
@@ -135,7 +157,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
             {/* Image Counter Badge */}
             <div className="absolute bottom-3 left-3 bg-[#231919]/80 backdrop-blur-sm text-white px-3 py-1 rounded font-sans text-[11px] tracking-wider uppercase font-medium">
-              {imagesList.findIndex((img) => img.key === activeImageKey) + 1} / {imagesList.length} • {product.categoryLabel}
+              {activeImageIndex + 1} / {imagesList.length} • {product.categoryLabel}
             </div>
 
             {/* Tap to Zoom Lightbox Button */}
@@ -152,7 +174,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           {/* 4 Thumbnails */}
           <div className="grid grid-cols-4 gap-2.5">
             {imagesList.map((img) => {
-              const isActive = activeImageKey === img.key;
+              const isActive = imagesList[activeImageIndex].key === img.key;
               return (
                 <button
                   key={img.key}
@@ -344,7 +366,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
           {/* WhatsApp Direct Atelier Inquiry */}
           <div>
-            <BusinessWhatsAppLink message={`I would like to inquire about ${product.name} (${product.sku}).`}
+            <BusinessWhatsAppLink message={`I would like to inquire about ${product.name}.`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full h-11 bg-white border border-[#780D24]/50 hover:border-[#780D24] text-[#780D24] flex items-center justify-center gap-2 rounded-lg transition-colors shadow-xs"

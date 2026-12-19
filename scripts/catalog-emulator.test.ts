@@ -65,7 +65,8 @@ test('trusted product CRUD, stock races, media ownership and public visibility',
     const published={...draft,name:'Real emulator saree',sku:'PS-EMULATOR',description:'Emulator-only product description',categoryId,pricePaise:123405,originalPricePaise:150000,fabric:'Silk',weaveType:'Handloom',sareeLength:'6 metres',careInstructions:'Dry clean',images:[{mediaId:imageId,alt:'Full saree fixture'}],coverMediaId:imageId,status:'Published' as const,inventory:{mode:'simple' as const,quantity:4,variants:[]}};
     await assert.rejects(save({...published,categoryId:otherCategory},1),{code:'invalid'});
     await assert.rejects(save({...published,images:[{mediaId:'b'.repeat(32),alt:'Forged'}],coverMediaId:'b'.repeat(32)},1),{code:'media'});
-    saved=await save(published,1);assert.equal(saved.images[0].assetId,'trusted-parinaya-silks/products/'+id+'/'+imageId);assert.equal(saved.pricePaise,123405);
+    saved=await save({...published,sku:''},1);assert.equal(saved.sku,'','Publishing does not generate or require a product code');
+    saved=await save(published,saved.revision);assert.equal(saved.images[0].assetId,'trusted-parinaya-silks/products/'+id+'/'+imageId);assert.equal(saved.pricePaise,123405);
     assert.deepEqual(saved.inventory,{mode:'simple',quantity:4});
     response=await fetch(api);assert.equal(response.status,200);let publicPage=await response.json();assert.equal(publicPage.items[0].id,id);
     response=await fetch(api+'?slug='+draft.slug);assert.equal(response.status,200);let publicDetail=await response.json();assert.deepEqual(publicPage.items[0],publicDetail);
