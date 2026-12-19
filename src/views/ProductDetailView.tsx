@@ -366,7 +366,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
           {/* WhatsApp Direct Atelier Inquiry */}
           <div>
-            <BusinessWhatsAppLink message={`I would like to inquire about ${product.name}.`}
+            <BusinessWhatsAppLink message={`I would like to inquire about ${product.name}${product.sku ? ` (${product.sku})` : ''}.`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full h-11 bg-white border border-[#780D24]/50 hover:border-[#780D24] text-[#780D24] flex items-center justify-center gap-2 rounded-lg transition-colors shadow-xs"

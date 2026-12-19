@@ -65,7 +65,7 @@ test('trusted product CRUD, stock races, media ownership and public visibility',
     const published={...draft,name:'Real emulator saree',sku:'PS-EMULATOR',description:'Emulator-only product description',categoryId,pricePaise:123405,originalPricePaise:150000,fabric:'Silk',weaveType:'Handloom',sareeLength:'6 metres',careInstructions:'Dry clean',images:[{mediaId:imageId,alt:'Full saree fixture'}],coverMediaId:imageId,status:'Published' as const,inventory:{mode:'simple' as const,quantity:4,variants:[]}};
     await assert.rejects(save({...published,categoryId:otherCategory},1),{code:'invalid'});
     await assert.rejects(save({...published,images:[{mediaId:'b'.repeat(32),alt:'Forged'}],coverMediaId:'b'.repeat(32)},1),{code:'media'});
-    saved=await save({...published,sku:''},1);assert.equal(saved.sku,'','Publishing does not generate or require a product code');
+    await assert.rejects(save({...published,sku:''},1),error=>error instanceof Error&&'fields' in error&&Boolean((error.fields as any).sku));
     saved=await save(published,saved.revision);assert.equal(saved.images[0].assetId,'trusted-parinaya-silks/products/'+id+'/'+imageId);assert.equal(saved.pricePaise,123405);
     assert.deepEqual(saved.inventory,{mode:'simple',quantity:4});
     response=await fetch(api);assert.equal(response.status,200);let publicPage=await response.json();assert.equal(publicPage.items[0].id,id);
@@ -85,6 +85,27 @@ test('trusted product CRUD, stock races, media ownership and public visibility',
     saved=await service.privileged(tokens.admin,{action:'get',id}) as ProductRecord;
     saved=await save({...productInput(saved),pricePaise:saved.pricePaise+1,originalPricePaise:null},saved.revision);
     assert.deepEqual((await db.doc(`products/${id}`).get()).get('unrelatedLegacyField'),{keep:true});assert.equal(saved.blouseDetails,'Legacy blouse details');assert.equal(saved.sku,'PS-EMULATOR');
+    // Legacy duplicates never block retaining one's own code on unrelated edits.
+    const legacyId=db.collection('products').doc().id;
+    await db.doc('products/'+legacyId).set({...draft,sku:'  ps-emulator  ',schemaVersion:1,revision:1,createdAt:new Date(),updatedAt:new Date()});
+    saved=await save({...productInput(saved),description:'Unchanged legacy code remains editable'},saved.revision);
+    const historicalRef=db.doc('orders/custom-code-history');await historicalRef.set({items:[{productId:id,sku:'PS-EMULATOR'}],shippingPaise:'9900'});const historical=(await historicalRef.get()).data();
+    const beforeCode=(await db.doc('products/'+id).get()).data()!;
+    saved=await save({...productInput(saved),sku:'  parinaya00410  '},saved.revision);assert.equal(saved.sku,'PARINAYA00410');assert.equal(saved.id,id);assert.equal((await service.privileged(tokens.admin,{action:'get',id}) as ProductRecord).sku,'PARINAYA00410');
+    const afterCode=(await db.doc('products/'+id).get()).data()!;
+    for(const key of Object.keys(beforeCode).filter(key=>!['sku','revision','updatedAt','lastOperationId','lastOperationHash'].includes(key)))assert.deepEqual(afterCode[key],beforeCode[key],key+' must survive a code-only change');
+    assert.deepEqual((await historicalRef.get()).data(),historical);
+    await assert.rejects(save({...draft,slug:'duplicate-code',sku:' parinaya00410 '},0,operation(),db.collection('products').doc().id),{code:'duplicate'});
+    await assert.rejects(save({...productInput(saved),sku:'PS-EMULATOR'},saved.revision),{code:'duplicate'});
+    saved=await save(productInput(saved),saved.revision);assert.equal(saved.sku,'PARINAYA00410');
+    const codeRace=await Promise.allSettled(['code-race-a','code-race-b'].map((slug,i)=>save({...draft,slug,sku:i?' race-code ':'RaCe-CoDe'},0,operation(),db.collection('products').doc().id)));
+    assert.equal(codeRace.filter(result=>result.status==='fulfilled').length,1,'Exactly one concurrent assignment wins');assert.equal((codeRace.find(result=>result.status==='rejected') as PromiseRejectedResult).reason.code,'duplicate');
+    // A legacy published record with no code can still be read/edited; clearing
+    // an assigned code or newly publishing without one is never allowed.
+    await assert.rejects(save({...productInput(saved),sku:''},saved.revision),{code:'invalid'});
+    await db.doc('products/'+id).update({sku:''});saved=await service.privileged(tokens.admin,{action:'get',id}) as ProductRecord;
+    saved=await save({...productInput(saved),description:'Retain legacy blank code'},saved.revision);assert.equal(saved.sku,'');
+    saved=await save({...productInput(saved),sku:'PARINAYA00410'},saved.revision);
     const beforeConcurrent=productInput(saved),beforeRevision=saved.revision;
     await db.doc(`products/${id}`).update({inventory:{mode:'simple',quantity:3},revision:beforeRevision+1});
     await assert.rejects(save({...beforeConcurrent,description:'Price or photo editing must not restore sold stock'},beforeRevision),{code:'conflict'});

@@ -5,7 +5,7 @@ import {doc,collection} from 'firebase/firestore';
 import {getDatabaseClient} from '../services/firebase/database.ts';
 import {categorySlug} from '../categories/model.ts';
 import {useCategories} from '../categories/useCategories.ts';
-import {normalizeHex,emptyProduct,productInput,productFields,quantity,discount,rupeesToPaise,validateProduct,ProductError,type ProductInput,type ProductRecord,type ProductImage,type Variant,type ProductStatus} from '../products/model.ts';
+import {normalizeHex,normalizeProductCode,emptyProduct,productInput,productFields,quantity,discount,rupeesToPaise,validateProduct,ProductError,type ProductInput,type ProductRecord,type ProductImage,type Variant,type ProductStatus} from '../products/model.ts';
 import {catalogAction,newOperation,saveProduct} from '../products/client.ts';
 import {ProductImages,productButton as button} from './ProductImages.tsx';
 import {AdminCategories} from './AdminCategories.tsx';
@@ -59,7 +59,7 @@ export function AdminProductForm({product,onNavigate,initialSuccess=''}:{product
     if(status==='Published'&&blockedPhotos){setMessage('Resolve or dismiss failed photo uploads before publishing. Your changes are kept.');return;}
     const inventory=draft.inventory.mode==='simple'?{mode:'simple' as const,quantity:draft.inventory.quantity??0}:{mode:'variants' as const,variants:draft.inventory.variants||[]};
     let input:ProductInput;
-    try{input=validateProduct({...draft,status,inventory,pricePaise:price===''?0:rupeesToPaise(price),originalPricePaise:original===''?null:rupeesToPaise(original)});}
+    try{input=validateProduct({...draft,status,inventory,pricePaise:price===''?0:rupeesToPaise(price),originalPricePaise:original===''?null:rupeesToPaise(original)},{allowMissingCode:saved?.status==='Published'&&!saved.sku&&!draft.sku});}
     catch(error){if(error instanceof ProductError)invalid(error);return;}
     lock.current=true;setSaving(true);
     const fingerprint=JSON.stringify(input);if(operation.current.fingerprint!==fingerprint)operation.current={fingerprint,id:newOperation()};
@@ -123,6 +123,7 @@ export function AdminProductForm({product,onNavigate,initialSuccess=''}:{product
         <section className={card}><header><Package size={17}/><h2>1. Basic Details</h2><small>Core catalogue information</small></header><div className="product-panel-body product-fields">
           <div className="product-full">{text('name','Product name')}<p className="product-hint">Use a clear name describing the colour, weave and saree.</p></div>
           <div><div className="product-category-label"><span>Category <b className="product-required">* to publish</b></span><button type="button" onClick={()=>setNewCategory(true)}><Plus size={13}/>Create Category</button></div><select aria-label="Category" aria-invalid={Boolean(errors.categoryId)} className={field} value={draft.categoryId} onChange={e=>set('categoryId',e.target.value)}><option value="">Choose a category</option>{categories.status==='ready'&&categories.items.filter(c=>c.enabled||c.id===draft.categoryId).map(c=><option key={c.id} value={c.id}>{c.name}{c.enabled?'':' (hidden)'}</option>)}{draft.categoryId&&categories.status==='ready'&&!selectedCategory&&<option value={draft.categoryId}>Saved category (loading or unavailable)</option>}</select>{errors.categoryId&&<p className="product-field-error">{errors.categoryId}</p>}</div>
+          <label className="product-label"><span>Product Code <b className="product-required">* to publish</b></span><input aria-label="Product Code" className={field} value={draft.sku} placeholder="Enter custom product code (e.g. PARINAYA00410)" maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-invalid={!!errors.sku} aria-describedby={errors.sku?'error-sku':'product-code-help'} onChange={event=>set('sku',event.target.value.toUpperCase())} onBlur={()=>{if(draft.sku!==saved?.sku)set('sku',normalizeProductCode(draft.sku));}}/><small id="product-code-help" className="product-hint">Enter a unique code to identify and share this product.</small>{errors.sku&&<span id="error-sku" className="product-field-error">{errors.sku}</span>}</label>
           {categories.status==='loading'&&<InlineLoader label="Loading categories..." announce/>}{categories.status==='error'&&<p role="alert">{categories.message}<button type="button" onClick={retryCategories}>Retry categories</button></p>}
           {disabledCategory&&<p className="product-warning product-full">The saved category is hidden or missing. Its relationship is kept; select an enabled category before publishing.</p>}
           {text('description','Description',true)}<div className="product-full">{text('videoUrl','Product Reel / Video Link',false,'url')}<p className="product-hint">Add an Instagram, Facebook or YouTube video link so customers can see this product in detail.</p></div><p className="product-hint product-full">Plain text. Describe the weave, border, pallu and what makes this saree special.</p>

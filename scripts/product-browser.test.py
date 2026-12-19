@@ -72,7 +72,7 @@ with sync_playwright() as p:
     page.get_by_role('alert').filter(has_text='Save reply could not be confirmed').wait_for();assert len(saves)==1;expect(page.get_by_label('Product name',exact=True)).to_have_value('Emulator Saree');page.get_by_role('button',name='Save Draft',exact=True).click()
 
     page.get_by_role('heading',name='Edit Product',exact=True).wait_for();page.get_by_text('Product saved.',exact=True).wait_for();assert len(saves)==2;assert saves[0]['id']==saves[1]['id'] and saves[0]['operationId']==saves[1]['operationId'];page.unroute('**/api/catalog',lose_save_reply)
-    edit_url=page.url;product_id=edit_url.split('/')[-1];sku=saves[-1]['product']['sku'];slug=saves[-1]['product']['slug'];assert sku=='';page.reload();expect(page.get_by_label('Product code',exact=True)).to_have_count(0)
+    edit_url=page.url;product_id=edit_url.split('/')[-1];sku=saves[-1]['product']['sku'];slug=saves[-1]['product']['slug'];assert sku=='';page.reload();expect(page.get_by_label('Product Code',exact=True)).to_have_value('');page.get_by_label('Product Code',exact=True).fill('PARINAYA00410');sku='PARINAYA00410'
     page.get_by_role('button',name='Publish Product',exact=True).click();page.get_by_role('alert').filter(has_text='Check the highlighted fields').wait_for();assert len(saves)==2
     page.get_by_label('Description',exact=True).fill('Emulator-only saree description');page.get_by_role('button',name='Create Category',exact=True).click();category=page.get_by_role('dialog',name='Add category',exact=True)
     category.get_by_label('Name',exact=True).fill('Kanchipuram Silk');category.get_by_role('button',name='Create Category',exact=True).click();expect(category.get_by_role('alert')).to_contain_text('already in use')

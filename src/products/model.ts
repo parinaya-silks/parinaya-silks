@@ -35,7 +35,8 @@ export function productVideoUrl(value:unknown){if(value===undefined||value==='')
 export function safeProductVideo(value:unknown){try{return productVideoUrl(value);}catch{return '';}}
 export function rupeesToPaise(value: string) { if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return NaN; const [whole,fraction=''] = value.split('.'); return Number(whole)*100 + Number(fraction.padEnd(2,'0')); }
 function object(value: unknown): value is Record<string,unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
-export function validateProduct(value: unknown): ProductInput {
+export const normalizeProductCode=(code:string)=>code.trim().toUpperCase();
+export function validateProduct(value: unknown,{allowMissingCode=false}:{allowMissingCode?:boolean}={}): ProductInput {
   if (!object(value) || Object.keys(value).some(key=>!productFields.includes(key as typeof productFields[number]))) throw new ProductError('invalid','Unknown or malformed product fields.');
   const errors: Record<string,string> = {};
   const text = (key: string,max: number) => { const raw = value[key]; if(typeof raw !== 'string' || raw.length>max || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw)) {errors[key]=`Use text of at most ${max} characters.`; return '';} return raw.trim(); };
@@ -75,6 +76,7 @@ export function validateProduct(value: unknown): ProductInput {
     result.inventory={mode:'variants',variants};
   }
   if(result.status==='Published') {
+    if(!allowMissingCode&&!result.sku) errors.sku='Enter a product code before publishing.';
     for(const key of ['name','description','categoryId'] as const) if(!result[key]) errors[key]='Required before publishing.';
     if(result.name.length<2) errors.name='Use a product name of at least two characters.';
     if(result.pricePaise<=0) errors.pricePaise='Publishing requires a positive selling price.';

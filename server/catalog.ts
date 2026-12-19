@@ -15,7 +15,7 @@ import {campaignService} from './campaigns.ts';
 import { createHash } from 'node:crypto';
 import { FieldPath, FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import type { Auth } from 'firebase-admin/auth';
-import { MAX_IMAGE_BYTES, ProductError, productFields, emptyProduct, validateProduct, type ProductRecord, type ProductImage } from '../src/products/model.ts';
+import { MAX_IMAGE_BYTES, ProductError, normalizeProductCode, productFields, emptyProduct, validateProduct, type ProductRecord, type ProductImage } from '../src/products/model.ts';
 import type { CloudinaryMedia, UploadTicket } from './cloudinary.ts';
 import { CatalogConfigurationError } from './errors.ts';
 import {loginAppearanceService} from './loginAppearance.ts';
@@ -77,7 +77,7 @@ export function catalogService({database:db,auth,media,routeCalculator}:Dependen
     const optional=new Set(['originalPricePaise','fabric','weaveType','zariType','colorName','colorHex','sareeLength','blouseIncluded','blouseDetails','careInstructions','weightGrams','featured','newArrival','videoUrl']);
     const input=Object.fromEntries(productFields.map(key=>[key,data[key]===undefined&&optional.has(key)?optionalDefaults[key]:data[key]]));
     input.images=(data.images||[]).map(({mediaId,alt}:ProductImage)=>({mediaId,alt}));
-    const clean=validateProduct(input);
+    const clean=validateProduct(input,{allowMissingCode:true});
     const images:ProductImage[]=data.images.map((item:ProductImage)=>Object.fromEntries((['mediaId','alt','assetId','publicId','url','width','height','bytes','format','version'] as const).map(key=>[key,item[key]])));
     const category=categoryName ?? (clean.categoryId ? (await db.doc(`categories/${clean.categoryId}`).get()).data()?.name || 'Category unavailable' : 'Unassigned');
     return {...clean,id:document.id,images,revision:data.revision,createdAt:data.createdAt.toMillis(),updatedAt:data.updatedAt.toMillis(),categoryName:category};
@@ -113,15 +113,18 @@ export function catalogService({database:db,auth,media,routeCalculator}:Dependen
   }
   async function save(uid:string,body:Record<string,unknown>) {
     keys(body,['action','id','expectedRevision','operationId','product']);
-    const productId=id(body.id), input=validateProduct(body.product);
+    const productId=id(body.id), submitted=validateProduct(body.product,{allowMissingCode:true});
     if(!Number.isSafeInteger(body.expectedRevision) || (body.expectedRevision as number)<0 || typeof body.operationId!=='string' || !/^[a-f0-9]{32}$/.test(body.operationId))throw new ProductError('invalid','Invalid save revision or operation.');
-    const reference=db.doc(`products/${productId}`),slugRef=db.doc(`productSlugs/${input.slug}`);
+    const reference=db.doc(`products/${productId}`),slugRef=db.doc(`productSlugs/${submitted.slug}`);
     await db.runTransaction(async transaction=>{
       await transactionAccess(transaction,uid);
       if((await transaction.get(db.doc('deletedRecords/products_'+productId))).exists)throw new ProductError('conflict','This product identity was permanently retired.');
       const previous=await transaction.get(reference);
       const old=previous.data();
       if(old && old.schemaVersion!==1)throw new ProductError('schema','This product needs an owner-reviewed schema migration.');
+      // Reads keep legacy spelling. Only an explicitly changed/new code is normalized.
+      const input={...submitted,sku:old?.sku===submitted.sku?submitted.sku:normalizeProductCode(submitted.sku)};
+      validateProduct(input,{allowMissingCode:old?.status==='Published'&&!old.sku&&!input.sku});
       const operationHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
       if(old && old.lastOperationId===body.operationId){if(old.lastOperationHash!==operationHash)throw new ProductError('conflict','This save operation was already used for different changes. Reload before saving.');return;}
       if((old?.revision || 0)!==body.expectedRevision)throw new ProductError('conflict','This product changed in another session. Reload before saving; your edits have been kept.');
@@ -130,6 +133,15 @@ export function catalogService({database:db,auth,media,routeCalculator}:Dependen
       if(slug.exists && slug.data()!.productId!==productId)throw new ProductError('duplicate','That URL slug is already used.',{slug:'Choose another unique slug.'});
       if(old && !slug.exists)throw new ProductError('schema','The saved product slug reservation is missing. Contact the owner.');
       if(input.categoryId) {const category=await transaction.get(db.doc(`categories/${input.categoryId}`));const retainedDraft=input.status==='Draft'&&old?.categoryId===input.categoryId;if((!category.exists&&!retainedDraft) || (input.status==='Published'&&category.data()?.enabled!==true))throw new ProductError('invalid','Choose an enabled category before publishing.',{categoryId:'This category is missing or disabled.'});}
+      const codeChanged=!!input.sku&&normalizeProductCode(input.sku)!==normalizeProductCode(typeof old?.sku==='string'?old.sku:'');
+      const codeLock=db.doc('siteSettings/productCodeRevision');
+      if(codeChanged){
+        // One private coordination document serializes code assignments, including
+        // two new products racing for an unused code. No backfill/index is needed.
+        await transaction.get(codeLock);
+        const codes=await transaction.get(db.collection('products').select('sku'));
+        if(codes.docs.some(doc=>doc.id!==productId&&typeof doc.get('sku')==='string'&&normalizeProductCode(doc.get('sku'))===input.sku))throw new ProductError('duplicate','This product code is already assigned to another product.',{sku:'Enter a different unique product code.'});
+      }
       const images:ProductImage[]=[];
       for(const image of input.images) {
         const record=await transaction.get(db.doc(`productMedia/${image.mediaId}`));
@@ -137,6 +149,7 @@ export function catalogService({database:db,auth,media,routeCalculator}:Dependen
         if(!asset || asset.verified!==true || asset.productId!==productId)throw new ProductError('media','Images must finish trusted verification for this product.',{images:'Verify uploads before saving.'});
         images.push({...asset.metadata,mediaId:image.mediaId,alt:image.alt});
       }
+      if(codeChanged)transaction.set(codeLock,{revision:FieldValue.increment(1)},{merge:true});
       const data={...input,images,schemaVersion:1,revision:(old?.revision||0)+1,lastOperationId:body.operationId,lastOperationHash:operationHash,updatedAt:FieldValue.serverTimestamp(),...(!old?{createdAt:FieldValue.serverTimestamp()}:{})};
       if(old&&(JSON.stringify(old.inventory)!==JSON.stringify(input.inventory)||old.lowStockThreshold!==input.lowStockThreshold)){transaction.create(db.doc('inventoryAudit/editor_'+body.operationId),{productId,actor:uid,reason:'Product editor inventory or threshold change',before:old.inventory,after:input.inventory,createdAt:FieldValue.serverTimestamp()});if(newlyLowStock(old.inventory,input.inventory,input.lowStockThreshold,old.lowStockThreshold))transaction.create(db.doc('adminNotifications/editor_'+body.operationId),{kind:'stock',target:'/admin/products/edit/'+productId,label:'Stock is low or unavailable',createdAt:FieldValue.serverTimestamp()});}
       if(!slug.exists)transaction.create(slugRef,{productId,createdAt:FieldValue.serverTimestamp()});
